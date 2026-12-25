@@ -1,4 +1,3 @@
-#define _LARGEFILE64_SOURCE	/* required for GLIBC to enable stat64 and friends */
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,7 +6,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <stdarg.h>
-#include <regex.h>
+#include "mt_regex.h"
 #include <sys/socket.h>
 #include <netinet/in.h>
 

@@ -1,4 +1,3 @@
-#define _LARGEFILE64_SOURCE	/* required for GLIBC to enable stat64 and friends */
 #include "doassert.h"
 #include <errno.h>
 #include <signal.h>
@@ -7,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
-#include <regex.h>
+#include "mt_regex.h"
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>

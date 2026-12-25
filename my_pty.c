@@ -1,4 +1,3 @@
-#define _LARGEFILE64_SOURCE     /* required for GLIBC to enable stat64 and friends */
 /* I read somewhere that this is needed on HP-UX */
 #define _INCLUDE_HPUX_SOURCE
 #define _INCLUDE_POSIX_SOURCE
@@ -11,7 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <sys/types.h>
-#include <regex.h>
+#include "mt_regex.h"
 
 #include <sys/stat.h>
 #include <unistd.h>

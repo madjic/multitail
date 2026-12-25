@@ -1,9 +1,8 @@
-#define _LARGEFILE64_SOURCE	/* required for GLIBC to enable stat64 and friends */
 #include <ctype.h>
 #include <errno.h>
 #include <sys/time.h>
 #include <sys/types.h>
-#include <regex.h>
+#include "mt_regex.h"
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,6 +1,5 @@
-#define _LARGEFILE64_SOURCE     /* required for GLIBC to enable stat64 and friends */
 #include <sys/types.h>
-#include <regex.h>
+#include "mt_regex.h"
 #include <sys/stat.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -125,7 +124,7 @@ int start_tail(char *filename, char retry_open, char follow_filename, int initia
 		/* run tail! */
 		if (-1 == execvp(pars[0], pars)) error_exit(TRUE, FALSE, "Error while starting process %s.\n", pars[0]);
 
-		/* if execlp returns, an error occured */
+		/* if execlp returns, an error occurred */
 		error_exit(FALSE, FALSE, "An error occured while starting process %s!\n", pars[0]);
 	}
 
@@ -273,7 +272,7 @@ int start_proc(proginfo *cur, int initial_tail)
 	return -1;
 }
 
-int execute_program(char *execute, char bg)
+int execute_program_impl(char *execute, char bg, const char *match)
 {
 	int status;
 	pid_t child;
@@ -298,6 +297,14 @@ int execute_program(char *execute, char bg)
 
 		if (bg)
 			setup_for_childproc(open_null(), 1, "dumb");
+
+		/* If a match string is provided, set MULTITAIL_MATCH environment variable.
+		 * This is the safe way to pass matched text to shell commands,
+		 * avoiding shell injection vulnerabilities that occur with
+		 * string concatenation and quoting.
+		 */
+		if (match != NULL)
+			setenv("MULTITAIL_MATCH", match, 1);
 
 		/* start process */
 		if (-1 == execlp(shell, shell, "-c", execute, (void *)NULL)) error_exit(TRUE, FALSE, "Error while starting \"%s -c '%s'\".\n", execute);
@@ -328,6 +335,16 @@ int execute_program(char *execute, char bg)
 	}
 
 	return 0;
+}
+
+int execute_program(char *execute, char bg)
+{
+	return execute_program_impl(execute, bg, NULL);
+}
+
+int execute_program_with_match(char *execute, char bg, const char *match)
+{
+	return execute_program_impl(execute, bg, match);
 }
 
 void init_children_reaper(void)

@@ -1,5 +1,4 @@
-#define _LARGEFILE64_SOURCE     /* required for GLIBC to enable stat64 and friends */
-#include <regex.h>
+#include "mt_regex.h"
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -33,7 +32,7 @@ const char *F1 = "For help at any time press F1.";
 int *n_win_per_col = NULL;
 int *vertical_split = NULL;
 color_scheme *cschemes = NULL;
-const char *version_str = " --*- multitail " VERSION " (C) 2003-2022 by folkert@vanheusden.com -*--";
+const char *version_str = " --*- multitail " VERSION " (C) 2003-2025 by folkert@vanheusden.com -*--";
 conversion *conversions = NULL;
 keybinding *keybindings = NULL;
 pars_per_file *ppf = NULL;

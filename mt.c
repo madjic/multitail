@@ -1,5 +1,4 @@
 #define _GNU_SOURCE
-#define _LARGEFILE64_SOURCE	/* required for GLIBC to enable stat64 and friends */
 #include <ctype.h>
 #include <sys/types.h>
 #include <pwd.h>
@@ -7,7 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <regex.h>
+#include "mt_regex.h"
 #if !defined(__APPLE__) && !defined(__CYGWIN__)
 #include <search.h>
 #endif
@@ -765,7 +764,8 @@ char *escape(const char *what, const proginfo *const cur)
 
 		*p = 0x00;
 
-		asprintf(&new_str, "%s%s%s", temp, cur -> filename, p + 2);
+		if (asprintf(&new_str, "%s%s%s", temp, cur -> filename, p + 2) == -1)
+			error_exit(FALSE, FALSE, "Out of memory in escape()\n");
 
 		free(temp);
 
@@ -848,7 +848,8 @@ void color_print(int f_index, NEWWIN *win, proginfo *cur, char *string, regmatch
 	{
 		char *temp = escape(cur -> label, cur);
 
-		mx -= wprintw(win -> win, "%s", temp);
+		wprintw(win -> win, "%s", temp);
+		mx -= strlen(temp);
 
 		free(temp);
 	}
@@ -903,32 +904,18 @@ void color_print(int f_index, NEWWIN *win, proginfo *cur, char *string, regmatch
 
 void check_filter_exec(char *cmd, char *matching_string)
 {
-	int str_index, par_len = strlen(matching_string);
-	int cmd_len = strlen(cmd);
-	char *command = mymalloc(cmd_len + 1/* cmd + space */
-			+ 1 + (par_len * 2) + 1 + 1); /* "string"\0 */
-	int loop;
-
-	memcpy(command, cmd, cmd_len);
-	str_index = cmd_len;
-	command[str_index++] = ' ';
-	command[str_index++] = '\"';
-	for(loop=0; loop<par_len; loop++)
-	{
-		if (matching_string[loop] == '"' || matching_string[loop] == '`')
-		{
-			command[str_index++] = '\\';
-		}
-
-		command[str_index++] = matching_string[loop];
-	}
-	command[str_index++] = '\"';
-	command[str_index] = 0x00;
-
-	if (execute_program(command, 1) == -1)
-		error_popup("Execute triggered by filter", -1, "Failed to execute command '%s'.", command);
-
-	myfree(command);
+	/* Pass the matching string via the MULTITAIL_MATCH environment variable.
+	 * This is secure and avoids shell injection vulnerabilities
+	 * that occur with string concatenation and quoting.
+	 * 
+	 * Users should reference the matched text in their command
+	 * using $MULTITAIL_MATCH (for POSIX shells) or the appropriate
+	 * syntax for their shell.
+	 * 
+	 * Example: multitail -ex ERROR 'echo "Found: $MULTITAIL_MATCH"'
+	 */
+	if (execute_program_with_match(cmd, 1, matching_string) == -1)
+		error_popup("Execute triggered by filter", -1, "Failed to execute command '%s'.", cmd);
 }
 
 /* check if the current line matches with a regular expression
@@ -2283,12 +2270,15 @@ void set_default_parameters_if_not_given_do(proginfo *cur, int pi_index)
 			}
 			/* we should inform the user of any errors while executing
 			 * the regexp! */
-			else
+			else if (rc != REG_NOMATCH)
 			{
 				char *error = convert_regexp_error(rc, &ppf[ppf_index].regex);
 
 				if (error)
-					error_popup("Set default parameters", -1, "Execution of regular expression failed with error:\n%s\n", error);
+				{
+					error_popup("Set default parameters", -1, "Execution of regular expression failed with error:\nRegular expression: %s\n%s\n", ppf[ppf_index].re_str, error);
+					myfree(error);
+				}
 			}
 		}
 
@@ -2434,8 +2424,6 @@ void version(void)
 {
 	printf("%s", version_str);
 	printf("\n\nThank you for using MultiTail.\n");
-	printf("If you have any suggestion on how I can improve this program,\n");
-	printf("do not hesitate to contact me at folkert@vanheusden.com\n");
 	printf("Website is available at: http://www.vanheusden.com/multitail/\n\n\n");
 }
 
@@ -3232,6 +3220,49 @@ int process_global_keys(int what_help, NEWWIN *popup, char cursor_shift)
 	return c;
 }
 
+/* Collapse lone CR overwrite sequences (tqdm / HuggingFace Trainer).
+ * A lone '\r' discards the current incomplete line fragment (TTY semantics).
+ * CRLF ("\r\n") is left as a normal line ending (CR dropped, LF kept).
+ * Default off — call only when cur->collapse_cr is set.
+ */
+static void collapse_cr_overwrite(char *buf)
+{
+	char *src = buf;
+	char *dst = buf;
+	char *line_start = buf;
+
+	while (*src)
+	{
+		if (*src == '\r')
+		{
+			if (src[1] == 0x00)
+			{
+				/* Need the next read to know whether this is CRLF or overwrite. */
+				*dst++ = *src++;
+				continue;
+			}
+			if (src[1] == '\n')
+			{
+				/* Windows CRLF: drop CR, keep LF via the normal path */
+				src++;
+				continue;
+			}
+			/* lone CR: discard current fragment, rewrite from line start */
+			dst = line_start;
+			src++;
+			continue;
+		}
+		if (*src == '\n')
+		{
+			*dst++ = *src++;
+			line_start = dst;
+			continue;
+		}
+		*dst++ = *src++;
+	}
+	*dst = 0x00;
+}
+
 char process_input_data(int win_nr, proginfo *cur, char *data_in, int new_data_offset, int n_bytes_added, double now)
 {
 	char *pnt = data_in;
@@ -3242,7 +3273,13 @@ char process_input_data(int win_nr, proginfo *cur, char *data_in, int new_data_o
 
 	data_in[new_data_offset + n_bytes_added] = 0x00;
 
-	if (strchr(&data_in[new_data_offset], '\n'))
+	if (cur -> collapse_cr)
+		collapse_cr_overwrite(data_in);
+
+	/* After collapse_cr, offsets into data_in may no longer match new_data_offset;
+	 * scan the whole buffer for newlines in that case.
+	 */
+	if (strchr(cur -> collapse_cr ? data_in : &data_in[new_data_offset], '\n'))
 	{
 		if (cur -> cont) /* reconnect lines with '\' */
 		{
@@ -3333,6 +3370,7 @@ int recv_from_fd(int fd, char **buffer, int new_data_offset, int read_size)
 	socklen_t ssa_len = sizeof(sa);
 	char *recv_buffer = mymalloc(read_size + 1);
 	char time_buffer[TIMESTAMP_EXTEND_BUFFER];
+	char resolved_host[NI_MAXHOST];
 	char *host = "";
 	char *facility = "";
 	char *severity = "";
@@ -3346,11 +3384,9 @@ int recv_from_fd(int fd, char **buffer, int new_data_offset, int read_size)
 
 	if (resolv_ip_addresses == MY_TRUE)
 	{
-		struct sockaddr_in *sai = (struct sockaddr_in *)&sa;
-		struct hostent *he = gethostbyaddr(&(sai -> sin_addr.s_addr), sizeof(sai -> sin_addr.s_addr), AF_INET);
-
-		if (he != NULL && he -> h_name != NULL)
-			host = he -> h_name;
+		if (getnameinfo(&sa, ssa_len, resolved_host, sizeof(resolved_host),
+		                NULL, 0, NI_NAMEREQD) == 0)
+			host = resolved_host;
 		else
 			host = "?";
 	}

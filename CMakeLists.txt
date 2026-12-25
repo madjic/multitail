@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.6)
+cmake_minimum_required(VERSION 3.14)
 
 ## use ccache if found
 find_program(CCACHE_EXECUTABLE "ccache" HINTS /usr/local/bin /opt/local/bin)
@@ -9,6 +9,7 @@ endif()
 
 #=====================
 project(multitail LANGUAGES C)
+include(GNUInstallDirs)
 # set VERSION using version file
 file (STRINGS "version" VERSION_CONTENT)
 if(VERSION_CONTENT MATCHES "VERSION=([0-9]+\\.[0-9]+\\.[0-9]+)")
@@ -33,6 +34,7 @@ set(CMAKE_C_STANDARD_REQUIRED OFF)
 set(CMAKE_C_EXTENSIONS ON)
 
 option(COMPILER_WARNINGS_ARE_ERRORS "To be pedantic! ;-)" OFF)
+option(INSTALL_CONFIG "Install multitail.conf" ON)
 if(COMPILER_WARNINGS_ARE_ERRORS)
   if(MSVC)
     # warning level 4 and all warnings as errors
@@ -56,6 +58,7 @@ endif()
 option(USE_CPPCHECK "Looking for cppcheck program ..." ON)
 
 
+add_definitions(-D_LARGEFILE64_SOURCE)
 add_definitions(-D_FORTIFY_SOURCE=2)
 add_definitions(-DVERSION=\"${VERSION}\")
 add_definitions(-D${CMAKE_C_PLATFORM_ID})
@@ -114,6 +117,7 @@ add_executable(multitail
     mem.h
     misc.h
     mt.h
+    mt_regex.h
     my_pty.h
     scrollback.h
     selbox.h
@@ -124,11 +128,12 @@ add_executable(multitail
     version.h
 )
 
+target_compile_definitions(multitail PRIVATE CONFIG_FILE="${CMAKE_INSTALL_FULL_SYSCONFDIR}/multitail.conf")
+
 set(EXTRA_LIBS "-lutil -lm")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     set(CURSES_INCLUDE_PATH "/usr/include")
-    add_definitions(-DCONFIG_FILE=\"/usr/local/etc/multitail.conf\")
     if (EXISTS "/usr/local/include/gnu/regex.h")
         add_library(gnuregex SHARED IMPORTED)
         set_target_properties(
@@ -138,8 +143,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     else()
         message(FATAL_ERROR "/usr/local/include/gnu/regex.h missing, did you install libgnuregex?")
     endif()
-else ()
-    add_definitions(-DCONFIG_FILE=\"/etc/multitail.conf\")
 endif()
 
 # Set ``CURSES_NEED_NCURSES`` to ``TRUE`` before the
@@ -183,18 +186,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
 
 
 # install the bin
-install(TARGETS multitail DESTINATION bin)
+install(TARGETS multitail RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # install the config file
-install(FILES multitail.conf DESTINATION etc RENAME multitail.conf.new)
+if(INSTALL_CONFIG)
+    install(FILES multitail.conf DESTINATION etc RENAME multitail.conf.new)
+endif()
 # install the manual files
-install(FILES multitail.1 DESTINATION share/man/man1)
+install(FILES multitail.1 DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
 # install doc files
-install(FILES manual.html DESTINATION share/doc/multitail-${VERSION})
-install(FILES LICENSE DESTINATION share/doc/multitail-${VERSION})
-install(FILES README.md DESTINATION share/doc/multitail-${VERSION})
-install(FILES thanks.txt DESTINATION share/doc/multitail-${VERSION})
-# cp conversion-scripts/* etc/multitail/
-install(DIRECTORY conversion-scripts DESTINATION etc/multitail)
+install(FILES manual.html LICENSE README.md thanks.txt TYPE DOC)
+install(DIRECTORY conversion-scripts TYPE DOC)
 
 
 if(USE_CPPCHECK)

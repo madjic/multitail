@@ -1,8 +1,7 @@
 #ifndef __MT_H__
 #define __MT_H__
 
-#define _LARGEFILE64_SOURCE	/* required for GLIBC to enable stat64 and friends */
-#include <regex.h>
+#include "mt_regex.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <arpa/inet.h>
@@ -27,7 +26,7 @@
 #define SL_ATTR		(2)
 
 #define LOADAVG_STR_LEN		(20)
-#define AMOUNT_STR_LEN		(3 + 2 + 1)
+#define AMOUNT_STR_LEN		16
 
 #ifndef __GNUC__
         #define __PRETTY_FUNCTION__	"(unknown)"
@@ -306,6 +305,8 @@ typedef struct _subwindow_
 	off64_t last_size;
 
 	char cont;		/* "re-connect" lines with \ at the end */
+
+	char collapse_cr;	/* treat lone \r as TTY overwrite (tqdm / HF logs) */
 
 	char add_timestamp;
 
